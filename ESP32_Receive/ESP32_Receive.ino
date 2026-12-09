@@ -15,6 +15,7 @@
 #include <esp_wifi.h>
 #include <esp_now.h>
 #include <esp_idf_version.h>
+#include <esp_timer.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <BlynkSimpleEsp32.h>
@@ -70,8 +71,9 @@ constexpr uint16_t MQ2_WASPADA     = 1200;
 constexpr uint16_t MQ2_BAHAYA      = 2200;
 constexpr uint16_t MQ7_WASPADA     = 1200;
 constexpr uint16_t MQ7_BAHAYA      = 2200;
-constexpr unsigned long TIMEOUT_MS    = 6000;
-constexpr unsigned long ERROR_HOLD_MS = 4000;  // Tahan teks error di LCD 4 detik
+constexpr unsigned long TIMEOUT_MS       = 6000;
+constexpr unsigned long ERROR_HOLD_MS    = 4000;  // Tahan teks error di LCD 4 detik
+constexpr unsigned long BENCH_GUARD_MS   = 8000;  // Auto-keluar mode benchmark jika TX berhenti
 
 typedef struct __attribute__((packed)) {
   uint16_t mq2Analog;
@@ -81,7 +83,7 @@ typedef struct __attribute__((packed)) {
 } SensorPayload;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  version;
+  uint8_t  version;   // 0x01 = produksi normal | 0xB4 = benchmark S4
   uint32_t seqNum;
   uint8_t  nonce[16];
   uint8_t  ciphertext[sizeof(SensorPayload)];
@@ -89,16 +91,118 @@ typedef struct __attribute__((packed)) {
   uint8_t  signature[64];
 } SecureEspNowPacket;
 
-constexpr size_t AD_LEN = 5;
-constexpr size_t SIGNED_LEN = offsetof(SecureEspNowPacket, signature);
+// --- Struktur Paket Benchmark S0-S3, Kontrol, & ACK ---
+typedef struct __attribute__((packed)) {
+  SensorPayload data;
+} BenchS0Packet;  // 6 Byte
+
+typedef struct __attribute__((packed)) {
+  uint8_t nonce[16];
+  uint8_t ciphertext[sizeof(SensorPayload)];
+} BenchS1Packet;  // 22 Byte
+
+typedef struct __attribute__((packed)) {
+  uint8_t  version;  // 0xB2
+  uint32_t seqNum;
+  uint8_t  nonce[16];
+  uint8_t  plaintext[sizeof(SensorPayload)];
+  uint8_t  tag[16];
+} BenchS2Packet;  // 43 Byte
+
+typedef struct __attribute__((packed)) {
+  uint8_t       version;  // 0xB3
+  uint32_t      seqNum;
+  SensorPayload data;
+  uint8_t       signature[64];
+} BenchS3Packet;  // 75 Byte
+
+typedef struct __attribute__((packed)) {
+  uint8_t  magic[2];  // 0xB5, 0xCC
+  uint8_t  cmd;       // 1 = START/PROGRESS, 2 = END
+  uint8_t  mode;      // 0..4
+  uint8_t  iter;      // 0..31
+  uint8_t  total;     // 1 atau 31
+  uint16_t reserved;
+} BenchCtrlPacket;  // 8 Byte
+
+typedef struct __attribute__((packed)) {
+  uint8_t  magic[2];  // 0xB5, 0xAC
+  uint8_t  mode;
+  uint8_t  iter;
+  uint8_t  valid;
+  uint8_t  reserved;
+  uint16_t seqEcho;
+  uint32_t rxCryptoUs;
+  uint32_t rxHoldUs;
+  uint32_t rxPeakHeapDrop;
+} BenchAckPacket;  // 20 Byte
+
+static_assert(sizeof(SensorPayload)      == 6,   "SensorPayload harus 6 byte");
+static_assert(sizeof(BenchS0Packet)      == 6,   "BenchS0Packet harus 6 byte");
+static_assert(sizeof(BenchS1Packet)      == 22,  "BenchS1Packet harus 22 byte");
+static_assert(sizeof(BenchS2Packet)      == 43,  "BenchS2Packet harus 43 byte");
+static_assert(sizeof(BenchS3Packet)      == 75,  "BenchS3Packet harus 75 byte");
+static_assert(sizeof(SecureEspNowPacket) == 107, "SecureEspNowPacket harus 107 byte");
+static_assert(sizeof(BenchCtrlPacket)    == 8,   "BenchCtrlPacket harus 8 byte");
+static_assert(sizeof(BenchAckPacket)     == 20,  "BenchAckPacket harus 20 byte");
+
+constexpr size_t AD_LEN        = 5;
+constexpr size_t SIGNED_LEN    = offsetof(SecureEspNowPacket, signature);
+constexpr size_t S3_SIGNED_LEN = offsetof(BenchS3Packet, signature);
 
 mbedtls_ecp_group ecdsaGrp;
 mbedtls_ecp_point ecdsaPubQ;
 
+// Buffer paket produksi normal
 SecureEspNowPacket rxBuffer;
 volatile bool newPacketAvailable = false;
 volatile unsigned long lastValidRecvMillis = 0;
 portMUX_TYPE rxMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Buffer paket benchmark S0-S4
+uint8_t benchRxBuf[sizeof(SecureEspNowPacket)];
+uint8_t benchSrcMac[6] = {0};
+volatile uint16_t benchRxLen = 0;
+volatile uint64_t benchRxIsrUs = 0;
+volatile bool benchPacketReady = false;
+
+BenchCtrlPacket benchCtrlBuf;
+volatile bool benchCtrlReady = false;
+bool benchModeActive = false;
+unsigned long lastBenchActivityMs = 0;
+uint8_t benchModeCounter[5] = {0};
+uint8_t benchTotalTarget = 31;
+
+// Sampler peak heap drop berbasis esp_timer
+esp_timer_handle_t heapSamplerTimer = nullptr;
+volatile uint32_t heapSampleLowest = 0;
+
+void IRAM_ATTR heapSamplerCb(void *arg) {
+  (void)arg;
+  uint32_t cur = esp_get_free_heap_size();
+  if (cur < heapSampleLowest) {
+    heapSampleLowest = cur;
+  }
+}
+
+uint32_t startHeapMonitor() {
+  uint32_t startFree = esp_get_free_heap_size();
+  heapSampleLowest = startFree;
+  if (heapSamplerTimer != nullptr) {
+    esp_timer_start_periodic(heapSamplerTimer, 500);
+  }
+  return startFree;
+}
+
+uint32_t stopHeapMonitor(uint32_t startFree) {
+  if (heapSamplerTimer != nullptr) {
+    esp_timer_stop(heapSamplerTimer);
+  }
+  uint32_t endFree = esp_get_free_heap_size();
+  uint32_t lowest = heapSampleLowest;
+  if (endFree < lowest) lowest = endFree;
+  return (startFree > lowest) ? (startFree - lowest) : 0;
+}
 
 uint32_t lastValidSeqNum = 0;
 bool connectionLostShown = false;
@@ -112,6 +216,30 @@ bool isKeyAllZero(const uint8_t *buf, size_t len) {
   return true;
 }
 
+// Helper S1 Confidentiality-only (Ascon-128a keystream tanpa AD & tanpa Tag)
+static inline void ascon128a_crypt_only(const uint8_t key[16],
+                                        const uint8_t nonce[16],
+                                        const uint8_t *in, size_t len,
+                                        uint8_t *out) {
+  const uint64_t K0 = ascon_load64_be(key);
+  const uint64_t K1 = ascon_load64_be(key + 8);
+  AsconState s;
+  s.x0 = 0x80800C0800000000ULL;
+  s.x1 = K0;
+  s.x2 = K1;
+  s.x3 = ascon_load64_be(nonce);
+  s.x4 = ascon_load64_be(nonce + 8);
+  ascon_permute(s, 12);
+  s.x3 ^= K0;
+  s.x4 ^= K1;
+  s.x4 ^= 1ULL;
+
+  for (size_t i = 0; i < len && i < 8; i++) {
+    uint8_t ks = static_cast<uint8_t>(s.x0 >> (56 - 8 * i));
+    out[i] = in[i] ^ ks;
+  }
+}
+
 void printHex(const char *label, const uint8_t *buf, size_t len) {
   Serial.print(label);
   for (size_t i = 0; i < len; i++) {
@@ -120,12 +248,55 @@ void printHex(const char *label, const uint8_t *buf, size_t len) {
   Serial.println();
 }
 
+void ensureTxPeerRegistered(const uint8_t mac[6]) {
+  if (!esp_now_is_peer_exist(mac)) {
+    esp_now_peer_info_t p = {};
+    memcpy(p.peer_addr, mac, 6);
+    p.channel = 0;  // Ikuti kanal Wi-Fi aktif secara otomatis
+    p.encrypt = false;
+    esp_now_add_peer(&p);
+  }
+}
+
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingData, int len) {
+  const uint8_t *srcAddr = recv_info->src_addr;
 #else
 void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
+  const uint8_t *srcAddr = mac;
 #endif
-  if (len != sizeof(SecureEspNowPacket)) return;
+  uint64_t isrNowUs = static_cast<uint64_t>(esp_timer_get_time());
+
+  // 1. Paket kontrol benchmark (8 byte, magic 0xB5 0xCC)
+  if (len == static_cast<int>(sizeof(BenchCtrlPacket)) &&
+      incomingData[0] == 0xB5 && incomingData[1] == 0xCC) {
+    portENTER_CRITICAL_ISR(&rxMux);
+    memcpy(&benchCtrlBuf, incomingData, sizeof(BenchCtrlPacket));
+    memcpy(benchSrcMac, srcAddr, 6);
+    benchCtrlReady = true;
+    portEXIT_CRITICAL_ISR(&rxMux);
+    return;
+  }
+
+  // 2. Paket data benchmark: S0(6B), S1(22B), S2(43B), S3(75B), S4(107B & version==0xB4)
+  bool isBenchData = (len == static_cast<int>(sizeof(BenchS0Packet))) ||
+                     (len == static_cast<int>(sizeof(BenchS1Packet))) ||
+                     (len == static_cast<int>(sizeof(BenchS2Packet)) && incomingData[0] == 0xB2) ||
+                     (len == static_cast<int>(sizeof(BenchS3Packet)) && incomingData[0] == 0xB3) ||
+                     (len == static_cast<int>(sizeof(SecureEspNowPacket)) && incomingData[0] == 0xB4);
+  if (isBenchData) {
+    portENTER_CRITICAL_ISR(&rxMux);
+    memcpy(benchRxBuf, incomingData, static_cast<size_t>(len));
+    memcpy(benchSrcMac, srcAddr, 6);
+    benchRxLen = static_cast<uint16_t>(len);
+    benchRxIsrUs = isrNowUs;
+    benchPacketReady = true;
+    portEXIT_CRITICAL_ISR(&rxMux);
+    return;
+  }
+
+  // 3. Paket produksi normal (107 byte)
+  if (len != static_cast<int>(sizeof(SecureEspNowPacket))) return;
 
   portENTER_CRITICAL_ISR(&rxMux);
   memcpy(&rxBuffer, incomingData, sizeof(SecureEspNowPacket));
@@ -133,16 +304,16 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   portEXIT_CRITICAL_ISR(&rxMux);
 }
 
-bool verifyPacketEcdsa(const SecureEspNowPacket &pkt) {
+bool verifyBytesEcdsa(const uint8_t *data, size_t dataLen, const uint8_t sig[64]) {
   uint8_t hash[32];
-  mbedtls_sha256(reinterpret_cast<const uint8_t *>(&pkt), SIGNED_LEN, hash, 0);
+  mbedtls_sha256(data, dataLen, hash, 0);
 
   mbedtls_mpi r, s;
   mbedtls_mpi_init(&r);
   mbedtls_mpi_init(&s);
 
-  int ret = mbedtls_mpi_read_binary(&r, pkt.signature, 32);
-  if (ret == 0) ret = mbedtls_mpi_read_binary(&s, pkt.signature + 32, 32);
+  int ret = mbedtls_mpi_read_binary(&r, sig, 32);
+  if (ret == 0) ret = mbedtls_mpi_read_binary(&s, sig + 32, 32);
   if (ret == 0) {
     ret = mbedtls_ecdsa_verify(&ecdsaGrp, hash, sizeof(hash), &ecdsaPubQ, &r, &s);
   }
@@ -150,6 +321,10 @@ bool verifyPacketEcdsa(const SecureEspNowPacket &pkt) {
   mbedtls_mpi_free(&r);
   mbedtls_mpi_free(&s);
   return (ret == 0);
+}
+
+bool verifyPacketEcdsa(const SecureEspNowPacket &pkt) {
+  return verifyBytesEcdsa(reinterpret_cast<const uint8_t *>(&pkt), SIGNED_LEN, pkt.signature);
 }
 
 void setLedStatus(bool merah, bool kuning, bool hijau) {
@@ -219,6 +394,177 @@ void updateDisplayAndIndicators(const SensorPayload &data) {
   pushBlynkData(data, isBahaya, isWaspada);
 }
 
+void handleBenchmarkControl() {
+  BenchCtrlPacket ctrl;
+  uint8_t srcMac[6];
+  portENTER_CRITICAL(&rxMux);
+  memcpy(&ctrl, &benchCtrlBuf, sizeof(BenchCtrlPacket));
+  memcpy(srcMac, benchSrcMac, 6);
+  benchCtrlReady = false;
+  portEXIT_CRITICAL(&rxMux);
+
+  ensureTxPeerRegistered(srcMac);
+  lastBenchActivityMs = millis();
+
+  if (ctrl.cmd == 1) {
+    benchModeActive = true;
+    benchTotalTarget = (ctrl.total > 0) ? ctrl.total : 31;
+    if (ctrl.mode < 5) {
+      benchModeCounter[ctrl.mode] = 0;
+    }
+    char line2[17];
+    snprintf(line2, sizeof(line2), "Mode S%u (%2u it) ", (unsigned)ctrl.mode, (unsigned)benchTotalTarget);
+    lcd.setCursor(0, 0);
+    lcd.print("BENCHMARK MODE  ");
+    lcd.setCursor(0, 1);
+    lcd.print(line2);
+    Serial.printf("\n=== [BENCH RX] Mulai Mode S%u (target %u iterasi) ===\n",
+                  (unsigned)ctrl.mode, (unsigned)benchTotalTarget);
+  } else if (ctrl.cmd == 2) {
+    benchModeActive = false;
+    lastValidRecvMillis = millis();
+    connectionLostShown = false;
+    lcd.setCursor(0, 0);
+    lcd.print("Benchmark Selesai");
+    lcd.setCursor(0, 1);
+    lcd.print("Mode Normal S4  ");
+    Serial.println("=== [BENCH RX] Benchmark selesai, kembali ke mode monitoring normal ===\n");
+  }
+}
+
+void handleBenchmarkDataPacket() {
+  uint8_t localBuf[sizeof(SecureEspNowPacket)];
+  uint8_t srcMac[6];
+  uint16_t len = 0;
+  uint64_t isrUs = 0;
+
+  portENTER_CRITICAL(&rxMux);
+  len = benchRxLen;
+  memcpy(localBuf, benchRxBuf, len);
+  memcpy(srcMac, benchSrcMac, 6);
+  isrUs = benchRxIsrUs;
+  benchPacketReady = false;
+  portEXIT_CRITICAL(&rxMux);
+
+  benchModeActive = true;
+  lastBenchActivityMs = millis();
+  ensureTxPeerRegistered(srcMac);
+
+  uint8_t mode = 0;
+  uint16_t seqEcho = 0;
+  bool valid = false;
+  uint32_t rxCryptoUs = 0;
+  uint32_t rxEcdsaUs = 0;
+  uint32_t rxAsconUs = 0;
+
+  uint32_t heapStart = startHeapMonitor();
+  uint64_t tC0 = static_cast<uint64_t>(esp_timer_get_time());
+
+  if (len == sizeof(BenchS0Packet)) {
+    mode = 0;
+    SensorPayload plain;
+    memcpy(&plain, localBuf, sizeof(plain));
+    valid = true;
+    rxCryptoUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tC0);
+  } else if (len == sizeof(BenchS1Packet)) {
+    mode = 1;
+    BenchS1Packet pkt;
+    memcpy(&pkt, localBuf, sizeof(pkt));
+    SensorPayload plain;
+    ascon128a_crypt_only(ASCON_KEY, pkt.nonce, pkt.ciphertext, sizeof(plain),
+                         reinterpret_cast<uint8_t *>(&plain));
+    valid = true;
+    rxCryptoUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tC0);
+    rxAsconUs = rxCryptoUs;
+  } else if (len == sizeof(BenchS2Packet)) {
+    mode = 2;
+    BenchS2Packet pkt;
+    memcpy(&pkt, localBuf, sizeof(pkt));
+    seqEcho = static_cast<uint16_t>(pkt.seqNum & 0xFFFF);
+    uint8_t dummyCt[sizeof(SensorPayload)];
+    uint8_t calcTag[16];
+    ascon128a_encrypt(ASCON_KEY, pkt.nonce,
+                      reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
+                      pkt.plaintext, sizeof(pkt.plaintext),
+                      dummyCt, calcTag);
+    uint8_t diff = 0;
+    for (int i = 0; i < 16; i++) diff |= (calcTag[i] ^ pkt.tag[i]);
+    valid = (diff == 0);
+    rxCryptoUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tC0);
+    rxAsconUs = rxCryptoUs;
+  } else if (len == sizeof(BenchS3Packet)) {
+    mode = 3;
+    BenchS3Packet pkt;
+    memcpy(&pkt, localBuf, sizeof(pkt));
+    seqEcho = static_cast<uint16_t>(pkt.seqNum & 0xFFFF);
+    valid = verifyBytesEcdsa(reinterpret_cast<const uint8_t *>(&pkt), S3_SIGNED_LEN, pkt.signature);
+    rxCryptoUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tC0);
+    rxEcdsaUs = rxCryptoUs;
+  } else if (len == sizeof(SecureEspNowPacket)) {
+    mode = 4;
+    SecureEspNowPacket pkt;
+    memcpy(&pkt, localBuf, sizeof(pkt));
+    seqEcho = static_cast<uint16_t>(pkt.seqNum & 0xFFFF);
+
+    uint64_t tE0 = static_cast<uint64_t>(esp_timer_get_time());
+    bool sigOk = verifyPacketEcdsa(pkt);
+    rxEcdsaUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tE0);
+
+    bool aeadOk = false;
+    if (sigOk) {
+      SensorPayload plain;
+      uint64_t tA0 = static_cast<uint64_t>(esp_timer_get_time());
+      aeadOk = ascon128a_decrypt(ASCON_KEY, pkt.nonce,
+                                 reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
+                                 pkt.ciphertext, sizeof(pkt.ciphertext),
+                                 pkt.tag,
+                                 reinterpret_cast<uint8_t *>(&plain));
+      rxAsconUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tA0);
+    }
+    valid = sigOk && aeadOk;
+    rxCryptoUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tC0);
+  }
+
+  uint32_t rxHeapDrop = stopHeapMonitor(heapStart);
+  uint8_t iterNum = ++benchModeCounter[mode];
+
+  // Kirim ACK SEBELUM Serial.printf agar waktu cetak Serial tidak mengotori RTT/2
+  BenchAckPacket ack;
+  ack.magic[0]       = 0xB5;
+  ack.magic[1]       = 0xAC;
+  ack.mode           = mode;
+  ack.iter           = iterNum;
+  ack.valid          = valid ? 1 : 0;
+  ack.reserved       = 0;
+  ack.seqEcho        = seqEcho;
+  ack.rxCryptoUs     = rxCryptoUs;
+  ack.rxPeakHeapDrop = rxHeapDrop;
+  ack.rxHoldUs       = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - isrUs);
+
+  esp_now_send(srcMac, reinterpret_cast<const uint8_t *>(&ack), sizeof(ack));
+
+  // Cetak log pemantauan di Serial Monitor ESP 2 & perbarui progres LCD
+  if (mode == 4) {
+    Serial.printf("[BENCH RX | S4 #%02u/%02u] Masuk %3uB | ECDSA=%lu us | Ascon=%lu us | HeapDrop=%lu B | Status=%s | ACK OK\n",
+                  (unsigned)iterNum, (unsigned)benchTotalTarget, (unsigned)len,
+                  (unsigned long)rxEcdsaUs, (unsigned long)rxAsconUs,
+                  (unsigned long)rxHeapDrop, valid ? "VALID" : "INVALID");
+  } else {
+    Serial.printf("[BENCH RX | S%u #%02u/%02u] Masuk %3uB | RX Kripto=%lu us | HeapDrop=%lu B | Status=%s | ACK OK\n",
+                  (unsigned)mode, (unsigned)iterNum, (unsigned)benchTotalTarget, (unsigned)len,
+                  (unsigned long)rxCryptoUs, (unsigned long)rxHeapDrop,
+                  valid ? "VALID" : "INVALID");
+  }
+
+  // Update LCD tiap 5 iterasi atau iterasi terakhir agar I2C LCD tidak melambatkan benchmark
+  if (iterNum == 1 || (iterNum % 5 == 0) || iterNum >= benchTotalTarget) {
+    char line2[17];
+    snprintf(line2, sizeof(line2), "S%u Iter: %02u/%02u  ", (unsigned)mode, (unsigned)iterNum, (unsigned)benchTotalTarget);
+    lcd.setCursor(0, 1);
+    lcd.print(line2);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -226,6 +572,11 @@ void setup() {
   pinMode(PIN_LED_KUNING, OUTPUT);
   pinMode(PIN_LED_HIJAU,  OUTPUT);
   setLedStatus(false, false, false);
+
+  esp_timer_create_args_t timerArgs = {};
+  timerArgs.callback = &heapSamplerCb;
+  timerArgs.name = "rx_heap_mon";
+  esp_timer_create(&timerArgs, &heapSamplerTimer);
 
   delay(300);
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
@@ -288,11 +639,26 @@ void setup() {
   esp_now_register_recv_cb(OnDataRecv);
   lcd.setCursor(0, 1);
   lcd.print("Menunggu Data...");
-  Serial.println("\n=== ESP 2 (MODE UJI VERIFIKASI & DEKRIPSI + BLYNK) SIAP ===");
+  Serial.println("\n=== ESP 2 RX (VERIFIKASI & DEKRIPSI + BLYNK + BENCHMARK S0-S4) SIAP ===");
 }
 
 void loop() {
-  if (WiFi.status() == WL_CONNECTED) {
+  // Prioritaskan paket kontrol & data benchmark agar latency RTT/2 akurat
+  if (benchCtrlReady) {
+    handleBenchmarkControl();
+  }
+  if (benchPacketReady) {
+    handleBenchmarkDataPacket();
+    return;
+  }
+
+  // Pengaman: keluar otomatis dari mode benchmark bila TX tidak mengirim paket > 8 detik
+  if (benchModeActive && (millis() - lastBenchActivityMs > BENCH_GUARD_MS)) {
+    benchModeActive = false;
+    lastValidRecvMillis = millis();
+  }
+
+  if (!benchModeActive && WiFi.status() == WL_CONNECTED) {
     Blynk.run();
   }
 
@@ -363,7 +729,7 @@ void loop() {
     }
   }
 
-  if (lastValidRecvMillis > 0 && (millis() - lastValidRecvMillis > TIMEOUT_MS) && !connectionLostShown) {
+  if (!benchModeActive && lastValidRecvMillis > 0 && (millis() - lastValidRecvMillis > TIMEOUT_MS) && !connectionLostShown) {
     connectionLostShown = true;
     errorHoldActive = false;
     setLedStatus(false, true, false);

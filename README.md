@@ -1,6 +1,6 @@
 # Sistem Monitoring Sensor Gas Terenkripsi Berbasis ESP-NOW (Ascon-AEAD128 & ECDSA secp256r1)
 
-Proyek mata kuliah **Pengantar Keamanan Informasi (PKI)** berupa sistem pemantauan kadar gas mudah terbakar (**MQ-2**) dan gas karbon monoksida (**MQ-7**) secara nirkabel menggunakan dua mikrokontroler **ESP32 DevKit V1** melalui protokol **ESP-NOW** dengan proteksi keamanan penuh (**CIA Triad**: *Confidentiality*, *Integrity*, *Authentication*) serta pemantauan *real-time* di **LCD 16×2 I2C**, **3 LED indikator**, dan **Blynk Cloud**.
+Proyek mata kuliah **Pengantar Keamanan Informasi (PKI)** berupa sistem pemantauan kadar gas mudah terbakar (**MQ-2**) dan gas karbon monoksida (**MQ-7**) secara nirkabel menggunakan dua mikrokontroler **ESP32 DevKitC / DevKit V1** melalui protokol **ESP-NOW** dengan proteksi keamanan penuh (**CIA Triad**: *Confidentiality*, *Integrity*, *Authentication*), pemantauan *real-time* di **LCD 16×2 I2C**, **3 LED indikator**, **Blynk Cloud**, serta **fitur benchmark interaktif `S0–S4` langsung melalui Serial Monitor**.
 
 ---
 
@@ -13,6 +13,7 @@ Proyek mata kuliah **Pengantar Keamanan Informasi (PKI)** berupa sistem pemantau
 | **Authentication** | **ECDSA Kurva Eliptik `secp256r1` (P-256)** | Paket ditandatangani dengan *Private Key* di Transmitter (SHA-256 + `mbedtls_ecdsa_sign`) dan diverifikasi dengan *Public Key* di Receiver (`mbedtls_ecdsa_verify`). |
 | **Anti-Replay** | **Monotonic Sequence Number (`seqNum`)** | Setiap paket membawa `version` (1 byte) + `seqNum` (4 byte) yang terikat sebagai *Associated Data* dan ikut ditandatangani ECDSA. Paket lama (`seqNum <= lastValidSeqNum`) otomatis ditolak. |
 | **Transmisi & Cloud** | **ESP-NOW (2,4 GHz) + Blynk Cloud** | Komunikasi *peer-to-peer* 107 byte antar ESP32 dengan sinkronisasi kanal Wi-Fi otomatis, plus pengiriman status & grafik sensor ke Blynk (`V0–V4`). |
+| **Benchmark Live `S0–S4`** | **Serial Monitor Interaktif (`b`, `0`–`4`)** | Menjalankan 31 iterasi pengujian `S0–S4` langsung di hardware (ACK balik `RTT/2`, waktu TX/RX, overhead, E2E, & *peak heap drop*) lalu mencetak tabel ringkasan otomatis. |
 
 ---
 
@@ -23,16 +24,17 @@ PKI-ESP-NOW-Ascon-ECDSA/
 ├── Buat_Kunci/
 │   └── Buat_Kunci.ino          # Sketch generator kunci acak TRNG ESP32 (ASCON_KEY, ECDSA_PRIV_KEY, ECDSA_PUB_KEY)
 ├── ESP32_Transmitter/
-│   ├── ESP32_Transmitter.ino   # Firmware ESP32 1 (Sensor MQ-2 & MQ-7 -> Ascon-128a -> ECDSA Sign -> ESP-NOW)
+│   ├── ESP32_Transmitter.ino   # Firmware ESP32 1 (MQ-2 & MQ-7 -> Ascon-128a -> ECDSA -> ESP-NOW + uji a/s/r & benchmark b/0-4)
 │   └── ascon_aead.h            # Implementasi header-only Ascon-128a AEAD
 ├── ESP32_Receive/
-│   ├── ESP32_Receive.ino       # Firmware ESP32 2 (ESP-NOW -> Anti-Replay -> ECDSA -> Ascon -> LCD, LED, Blynk)
+│   ├── ESP32_Receive.ino       # Firmware ESP32 2 (ESP-NOW -> Anti-Replay -> ECDSA -> Ascon -> LCD, LED, Blynk + ACK benchmark S0-S4)
 │   └── ascon_aead.h            # Implementasi header-only Ascon-128a AEAD
 ├── docs/
 │   ├── Diagram_Alur_ESP_NOW.png
 │   ├── Diagram_Alur_Keseluruhan_Sistem.png
-│   ├── wiring_transmitter.png
-│   └── wiring_receiver.png
+│   ├── wiring_transmitter.png  # Desain rangkaian ESP32_Transmitter (Cirkit Designer)
+│   ├── wiring_receiver.png     # Desain rangkaian ESP32_Receive (Cirkit Designer)
+│   └── wiring_esp32_now.png    # Desain gabungan & simulasi ESP32_NOW (Cirkit Designer)
 └── README.md
 ```
 
@@ -50,7 +52,7 @@ PKI-ESP-NOW-Ascon-ECDSA/
 
 | Field | Ukuran | Fungsi |
 | :--- | :---: | :--- |
-| `version` | 1 Byte | Versi protokol (`0x01`) — termasuk *Associated Data* (AD) |
+| `version` | 1 Byte | Versi protokol (`0x01` produksi normal; `0xB4` benchmark `S4`) — termasuk *Associated Data* (AD) |
 | `seqNum` | 4 Byte | Nomor urut paket menaik (anti-*replay*) — termasuk AD |
 | `nonce[16]` | 16 Byte | 4 byte `seqNum` + 12 byte acak TRNG (`esp_fill_random`) |
 | `ciphertext[6]` | 6 Byte | Hasil enkripsi Ascon-128a dari `mq2Analog`, `mq7Analog`, `mq2Digital`, `mq7Digital` |
@@ -64,50 +66,66 @@ PKI-ESP-NOW-Ascon-ECDSA/
 ## Daftar Komponen Hardware
 
 ### Node 1 — ESP32 Transmitter (Pengirim)
-- 1× **ESP32 DevKit V1** (30/38 pin)
+- 1× **ESP32 DevKitC / DevKit V1** (30/38 pin)
 - 1× **Sensor Gas MQ-2** (LPG, gas mudah terbakar, asap)
 - 1× **Sensor Gas MQ-7** (Karbon Monoksida / CO)
-- 1× **Step-Up Module MT3608** (menstabilkan suplai 5V untuk *heater* sensor MQ)
-- 1× Breadboard + kabel jumper Male-to-Male / Male-to-Female
+- 1× **Step-Up Module MT3608** (menstabilkan suplai `5,1 V` untuk *heater* sensor MQ)
+- 1× *Half Breadboard* + kabel jumper
 
 ### Node 2 — ESP32 Receiver (Penerima & Aktuator)
-- 1× **ESP32 DevKit V1** (30/38 pin)
+- 1× **ESP32 DevKitC / DevKit V1** (30/38 pin)
 - 1× **LCD 16×2 + Modul I2C** (alamat default `0x27`)
 - 3× **LED 5mm** (Merah, Kuning, Hijau)
-- 3× **Resistor 1 kΩ** (pembatas arus LED)
-- 1× Breadboard + kabel jumper
+- 3× **Resistor 1 kΩ** (pembatas arus LED, toleransi 5%)
+- 1× *Half Breadboard* + kabel jumper
 
 ---
 
-## Skema Wiring & Pemetaan Pin
+## Skema Rangkaian (Cirkit Designer) & Pemetaan Pin
 
-### A. Wiring Node Transmitter (ESP32 1)
-![Wiring Node Transmitter](docs/wiring_transmitter.png)
+Seluruh desain rangkaian tersedia secara publik dan dapat dibuka/disimulasikan langsung melalui **Cirkit Designer**:
 
-| Komponen | Pin Modul | Pin ESP32 1 | Keterangan |
+| Proyek Cirkit Designer | Link Proyek Publik | Keterangan |
+| :--- | :--- | :--- |
+| **`ESP32_Transmitter`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/477631de-fcd5-43fa-8145-b80b95613275) | Desain node pengirim (ESP32 + MT3608 + MQ-2 + MQ-7) |
+| **`ESP32_Receive`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/e5575035-d77e-4492-b4a2-f9bfce59a47b) | Desain node penerima (ESP32 + LCD 16×2 I2C + 3× LED + 3× R 1 kΩ) |
+| **`ESP32_NOW`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc) | Gabungan Receiver + Transmitter dengan simulasi interaktif Ascon-128a + ECDSA |
+
+### A. Rangkaian Node Transmitter (`ESP32_Transmitter`)
+![Rangkaian Node Transmitter - Cirkit Designer](docs/wiring_transmitter.png)
+
+| Komponen | Pin Modul | Pin ESP32 1 / Breadboard | Keterangan |
 | :--- | :---: | :---: | :--- |
-| **Step-Up MT3608** | `IN+` / `IN-` | `3V3` (atau `VIN`) / `GND` | Atur trimpot agar `OUT+` = **5,0 V** sebelum menyambung sensor |
-| **Sensor MQ-2** | `VCC` / `GND` | `OUT+ (5V MT3608)` / `GND` | Pastikan `GND` sensor, MT3608, & ESP32 terhubung bersama (*common ground*) |
+| **Step-Up MT3608** | `VIN+` / `VIN-` | `5V` (`VIN`) / `GND` (`-` rail) | Atur trimpot agar `VOUT+` = **5,0–5,1 V** sebelum menyambung sensor |
+| **Step-Up MT3608** | `VOUT+` / `VOUT-` | `+` rail / `-` rail Breadboard | Suplai stabil 5 V untuk *heater* MQ-2 & MQ-7 (*common ground* dengan ESP32 `GND`) |
+| **Sensor MQ-2** | `VCC` / `GND` | `+` rail (`5V`) / `-` rail (`GND`) | Catu daya *heater* 5 V stabil |
 | **Sensor MQ-2** | `AO` (Analog) | **GPIO 34** (`ADC1_CH6`) | Pembacaan ADC 12-bit (`0–4095`) — aman dipakai saat Wi-Fi/ESP-NOW aktif |
-| **Sensor MQ-2** | `DO` (Digital) | **GPIO 25** | Output komparator digital (`LOW` = alarm gas terdeteksi) |
-| **Sensor MQ-7** | `VCC` / `GND` | `OUT+ (5V MT3608)` / `GND` | Catu daya *heater* 5V stabil |
+| **Sensor MQ-2** | `DO` (Digital) | **GPIO 25** | Output komparator digital (*active LOW* = alarm gas terdeteksi) |
+| **Sensor MQ-7** | `VCC` / `GND` | `+` rail (`5V`) / `-` rail (`GND`) | Catu daya *heater* 5 V stabil |
 | **Sensor MQ-7** | `AO` (Analog) | **GPIO 35** (`ADC1_CH7`) | Pembacaan ADC 12-bit (`0–4095`) |
-| **Sensor MQ-7** | `DO` (Digital) | **GPIO 26** | Output komparator digital (`LOW` = alarm CO terdeteksi) |
+| **Sensor MQ-7** | `DO` (Digital) | **GPIO 26** | Output komparator digital (*active LOW* = alarm CO terdeteksi) |
 
 > **Catatan Penting:** Sensor MQ-2 dan MQ-7 wajib disambungkan ke pin **ADC1** (`GPIO 34` & `GPIO 35`). Jangan memindahkannya ke pin ADC2 karena ADC2 bentrok dengan radio Wi-Fi/ESP-NOW pada ESP32.
 
-### B. Wiring Node Receiver (ESP32 2)
-![Wiring Node Receiver](docs/wiring_receiver.png)
+### B. Rangkaian Node Receiver (`ESP32_Receive`)
+![Rangkaian Node Receiver - Cirkit Designer](docs/wiring_receiver.png)
 
-| Komponen | Pin Modul | Pin ESP32 2 | Keterangan |
+| Komponen | Pin Modul | Pin ESP32 2 / Breadboard | Keterangan |
 | :--- | :---: | :---: | :--- |
-| **LCD 16×2 I2C** | `VCC` / `GND` | `VIN` (5V) / `GND` | Catu daya LCD & *backlight* |
+| **LCD 16×2 I2C** | `VCC` / `GND` | `5V` (`VIN` / `+` rail) / `GND` (`-` rail) | Catu daya LCD & *backlight* |
 | **LCD 16×2 I2C** | `SDA` | **GPIO 21** | Jalur data I2C |
 | **LCD 16×2 I2C** | `SCL` | **GPIO 22** | Jalur clock I2C |
-| **LED Merah** (+ R 1kΩ) | Anoda (+) | **GPIO 25** | Indikator status **BAHAYA!** / pelanggaran keamanan |
-| **LED Kuning** (+ R 1kΩ) | Anoda (+) | **GPIO 26** | Indikator status **WASPADA** / koneksi terputus |
-| **LED Hijau** (+ R 1kΩ) | Anoda (+) | **GPIO 27** | Indikator status **AMAN** |
-| **Katoda 3 LED (-)** | Katoda (-) | `GND` | Terhubung ke jalur Ground bersama |
+| **LED Merah** (+ R 1 kΩ) | Anoda (+) | **GPIO 25** | Indikator status **BAHAYA!** / pelanggaran keamanan |
+| **LED Kuning** (+ R 1 kΩ) | Anoda (+) | **GPIO 26** | Indikator status **WASPADA** / koneksi terputus |
+| **LED Hijau** (+ R 1 kΩ) | Anoda (+) | **GPIO 27** | Indikator status **AMAN** |
+| **Katoda 3 LED (-)** | Katoda (-) | `GND` (`-` rail) | Terhubung ke jalur Ground bersama |
+
+### C. Rangkaian Gabungan & Simulasi Interaktif (`ESP32_NOW`)
+![Rangkaian Gabungan ESP32_NOW - Cirkit Designer](docs/wiring_esp32_now.png)
+
+Proyek **`ESP32_NOW`** menggabungkan **Node Receiver** (sisi kiri) dan **Node Transmitter** (sisi kanan) dalam satu kanvas Cirkit Designer agar sistem bisa langsung disimulasikan di browser:
+- Klik tab **Simulate → Play** pada tautan [ESP32_NOW di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc), lalu geser slider konsentrasi gas pada komponen **MQ-2** dan **MQ-7** untuk melihat pembaruan *real-time* nilai `M2`/`M7` pada **LCD 16×2** serta transisi 3 LED (**Hijau = AMAN**, **Kuning = WASPADA**, **Merah = BAHAYA!**), lengkap dengan enkripsi **Ascon-128a + ECDSA P-256 + Anti-Replay** (memakai kunci demo khusus simulasi publik).
+- **Catatan Jembatan Simulasi:** Karena emulator web Cirkit Designer belum meneruskan paket radio nirkabel ESP-NOW antar dua ESP32 virtual, khusus pada kanvas simulasi `ESP32_NOW` ditambahkan 2 kabel jembatan UART2 virtual (**Oranye:** `TX IO17 → RX IO16`, **Lavender:** `GND ↔ GND`) untuk mengalirkan frame `SecureEspNowPacket` 107 byte antar board. Pada **implementasi hardware fisik** (`ESP32_Transmitter` & `ESP32_Receive`), kedua ESP32 **tidak memakai kabel penghubung sama sekali** (100% nirkabel via ESP-NOW 2,4 GHz).
 
 ---
 
@@ -135,7 +153,7 @@ PKI-ESP-NOW-Ascon-ECDSA/
    - **`LiquidCrystal I2C`** *(by Frank de Brabander)*
    - **`Blynk`** *(by Volodymyr Shymanskyy)*
 
-   > **Info:** Library `WiFi`, `esp_now`, `mbedTLS` (ECDSA & SHA-256), dan `ascon_aead.h` sudah bawaan core ESP32 / tersedia langsung di dalam folder sketch sehingga **tidak perlu install library kripto tambahan**.
+   > **Info:** Library `WiFi`, `esp_now`, `esp_timer`, `mbedTLS` (ECDSA & SHA-256), dan `ascon_aead.h` sudah bawaan core ESP32 / tersedia langsung di dalam folder sketch sehingga **tidak perlu install library kripto tambahan**.
 
 ---
 
@@ -203,7 +221,7 @@ Kerjakan **Receiver lebih dulu** agar Anda mendapatkan **MAC Address ESP32 2** y
    ```text
    Wi-Fi Terhubung! IP=192.168.x.x | Channel=1 | MAC=8C:94:DF:47:EF:B4
    Status Blynk Cloud   : TERHUBUNG (ONLINE)
-   === ESP 2 (MODE UJI VERIFIKASI & DEKRIPSI + BLYNK) SIAP ===
+   === ESP 2 RX (VERIFIKASI & DEKRIPSI + BLYNK + BENCHMARK S0-S4) SIAP ===
    ```
    > Layar LCD 16×2 akan menampilkan `Secure ESP-NOW` / `Menunggu Data...`.
 
@@ -253,7 +271,7 @@ Saat kedua ESP32 menyala bersamaan, Receiver akan mendekripsi data sensor, mempe
 
 ### Langkah 5 — Uji Ketahanan Keamanan CIA Interaktif (Simulasi Serangan)
 
-Firmware `ESP32_Transmitter.ino` sudah dilengkapi fitur simulasi serangan interaktif langsung lewat **Serial Monitor ESP32 1 (`115200 baud`)**. Ketik 1 huruf lalu tekan **Enter**:
+Firmware `ESP32_Transmitter.ino` dilengkapi fitur simulasi serangan interaktif langsung lewat **Serial Monitor ESP32 1 (`115200 baud`)**. Ketik 1 huruf lalu tekan **Enter**:
 
 | Perintah di Serial TX | Jenis Serangan yang Disimulasikan | Respons Diharapkan di Receiver (ESP32 2) |
 | :---: | :--- | :--- |
@@ -265,6 +283,30 @@ Firmware `ESP32_Transmitter.ino` sudah dilengkapi fitur simulasi serangan intera
 
 ---
 
+### Langkah 6 — Monitoring & Benchmark Performa `S0–S4` Live di Serial Monitor
+
+Untuk memantau langsung pengambilan data performa **Tabel 3.1 & Tabel 3.2** (misalnya saat demo/review alat), cukup buka **Serial Monitor ESP32 1 (`115200 baud`)** lalu ketik salah satu perintah berikut dan tekan **Enter**:
+
+| Perintah di Serial TX | Fungsi | Keterangan Output |
+| :---: | :--- | :--- |
+| **`b`** | **Benchmark Otomatis `S0–S4` (31 Iterasi × 5 Mode = 155 paket)** | Mengirim 31 paket nyata tiap skenario (`S0` 6 B, `S1` 22 B, `S2` 43 B, `S3` 75 B, `S4` 107 B), menerima ACK balik dari ESP 2 berisi waktu kripto RX & *peak heap drop*, menghitung latency radio ESP-NOW (`RTT/2`) & Total End-to-End, lalu mencetak **Tabel Ringkasan 3.1 & 3.2** otomatis dan kembali ke mode normal. |
+| **`0`** – **`4`** | **Uji Satuan Cepat (`S0`, `S1`, `S2`, `S3`, atau `S4`)** | Menjalankan 1 transaksi untuk mode yang dipilih dan langsung mencetak ukuran paket, overhead %, waktu ADC, TX, RX, latency `RTT/2`, Total E2E, dan status validasi ACK. |
+| **`h`** | **Tampilkan Menu Perintah** | Mencetak ulang daftar seluruh perintah Serial Monitor (`a`, `s`, `r`, `b`, `0`–`4`, `h`). |
+
+**Contoh Ringkasan Output saat Mengetik `b` di Serial Monitor ESP 1:**
+```text
+RINGKASAN TABEL 3.1 - WAKTU KOMPUTASI KRIPTOGRAFI (N = 31 ITERASI, ESP32 @ 240 MHz)
+Mode              | Iter | TX Mean (us) | TX Min-Maks (us)  | RX Mean (us) | RX Min-Maks (us)  | Total Kripto
+S0: Baseline      |  31  |         1.8  |          1 -    4 |         1.0  |          1 -    2 |      2.8 us
+S1: Ascon (C)     |  31  |        19.7  |         17 -   52 |        15.3  |         14 -   43 |     35.0 us
+S2: Ascon Tag (I) |  31  |        40.5  |         38 -   61 |        32.9  |         32 -   45 |     73.4 us
+S3: ECDSA (A)     |  31  |    156157.1  |     155934-156565 |    310603.0  |     310405-310871 |  466.76 ms
+S4: Full CIA      |  31  |    156167.9  |     155902-156489 |    310641.5  |     310444-310902 |  466.81 ms
+```
+*(Secara bersamaan, Serial Monitor ESP 2 menampilkan `[BENCH RX | Sx #xx/31] ... ACK OK` dan LCD 16×2 menampilkan progres `BENCHMARK MODE / Sx Iter: xx/31`.)*
+
+---
+
 ## Ringkasan Performa Sistem (Pengukuran Aktual 2× ESP32 @ 240 MHz)
 
 | Metrik (Mode Penuh CIA: Ascon-128a + ECDSA P-256) | Hasil Pengukuran |
@@ -273,7 +315,7 @@ Firmware `ESP32_Transmitter.ino` sudah dilengkapi fitur simulasi serangan intera
 | Waktu Tanda Tangan ECDSA P-256 (Transmitter) | ~156,17 ms |
 | Waktu Verifikasi ECDSA P-256 (Receiver) | ~310,64 ms |
 | Waktu Dekripsi & Cek Tag Ascon-128a (Receiver) | ~32,9 µs |
-| Latency Radio ESP-NOW (107 Byte) | ~1,88 ms |
+| Latency Radio ESP-NOW (107 Byte, `RTT/2`) | ~1,88 ms |
 | Total Latency *End-to-End* (TX → RX) | **~470,06 ms** (< 0,5 detik) |
 | Pemakaian RAM Dinamis Puncak (Kriptografi) | **4.434 Byte** (1,34% dari total heap ESP32) |
 
@@ -283,20 +325,19 @@ Firmware `ESP32_Transmitter.ino` sudah dilengkapi fitur simulasi serangan intera
 
 1. **Serial Monitor menampilkan `[PERINGATAN] ASCON_KEY atau ECDSA_... masih kosong (0x00)!`**
    - Anda belum mengganti kunci placeholder `0x00`. Jalankan `Buat_Kunci/Buat_Kunci.ino` (Langkah 1) lalu tempel hasilnya ke Transmitter & Receiver.
-2. **Status Radio ESP-NOW di Transmitter selalu `GAGAL`:**
+2. **Status Radio ESP-NOW di Transmitter selalu `GAGAL` atau Benchmark `ACK: TIMEOUT`:**
    - Pastikan `receiverMacAddress[]` di `ESP32_Transmitter.ino` **persis sama** dengan MAC Address yang tampil di Serial Monitor `ESP32_Receive.ino`.
    - Pastikan `WIFI_SSID` pada Transmitter **sama persis** (huruf besar/kecil) dengan Wi-Fi 2,4 GHz yang terhubung ke Receiver agar nomor `Channel` radio cocok.
+   - Pastikan **kedua** ESP32 sudah menggunakan versi terbaru `ESP32_Transmitter.ino` dan `ESP32_Receive.ino` agar Receiver mendukung pengiriman ACK benchmark.
 3. **LCD 16×2 menyala tapi tidak ada teks:**
    - Putar potensiometer kontras (warna biru) di belakang modul I2C LCD.
    - Jika tetap kosong, coba ubah `constexpr uint8_t LCD_ADDR = 0x27;` di `ESP32_Receive.ino` menjadi `0x3F`.
 4. **Gagal Upload ke ESP32 (`Connecting...` terus-menerus):**
    - Tahan tombol **`BOOT`** pada board ESP32 saat tulisan `Connecting...` muncul di Arduino IDE, lalu lepaskan setelah proses *writing* dimulai.
 5. **Blynk Cloud gagal terhubung (`GAGAL/TIMEOUT`):**
-   - ESP32 hanya mendukung jaringan **Wi-Fi 2,4 GHz** (tidak bisa 5 GHz). Sistem tetap berjalan normal dalam mode lokal (ESP-NOW + LCD + LED) meski tanpa koneksi internet.
+   - ESP32 hanya mendukung jaringan **Wi-Fi 2,4 GHz** (tidak bisa 5 GHz). Sistem tetap berjalan normal dalam mode lokal (ESP-NOW + LCD + LED + Benchmark `S0–S4`) meski tanpa koneksi internet.
 
 ---
 
 ## Kontributor
-
-**Kelompok 1 — Pengantar Keamanan Informasi (PKI)**  
-Program Studi Teknik Komputer — Fakultas Ilmu Komputer, Universitas Brawijaya
+Proyek Tugas Mata Kuliah **Pengantar Keamanan Informasi (PKI)** — Sistem Monitoring Sensor Gas MQ-2 & MQ-7 Terenkripsi Berbasis ESP-NOW.
