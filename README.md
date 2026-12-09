@@ -135,6 +135,12 @@ Proyek **`ESP32_NOW`** menggabungkan **Node Receiver** (sisi kiri) dan **Node Tr
 - Buka [ESP32_NOW di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc), masuk ke tab **Simulate → Play**, lalu geser slider gas pada **MQ-2** dan **MQ-7** untuk memantau perubahan *real-time* nilai `M2`/`M7` pada **LCD 16×2** serta 3 status LED (**Hijau = AMAN**, **Kuning = WASPADA**, **Merah = BAHAYA!**).
 - Buka **Simulation Console**, pilih board **`ESP32 DevKitC (2)`** (Transmitter), lalu ketik **`a`/`s`/`r`** untuk uji serangan CIA atau ketik **`b`** / **`0`–`4`** untuk melihat benchmark *live* `S0–S4` langsung di simulator (menggunakan kunci demo khusus simulasi publik).
 
+> [!NOTE]
+> **Catatan Perilaku Pin `DO` Sensor `MQ-2` Virtual di Simulator Cirkit Designer (`M2 = 0` tapi LCD tampil `BAHAYA!`):**
+> - Pada **modul hardware fisik MQ-2 & MQ-7 asli** (komparator LM393), pin digital `DO` bersifat **Active-LOW** (`HIGH / 1` = udara bersih, `LOW / 0` = alarm gas aktif), sehingga kode Receiver memicu **`BAHAYA!`** apabila `mq2Digital == LOW` atau `mq7Digital == LOW`.
+> - Di **simulator Cirkit Designer**, komponen virtual **`MQ-7`** sudah mengikuti hardware asli (**Active-LOW**, sehingga saat bersih `M7 ≈ 735`, `D7 = 1`), **tetapi komponen virtual `MQ-2` di Cirkit Designer memakai logika terbalik (Active-HIGH)**: pada nilai awal udara bersih (`0 ppm`, `M2 = 0`, di bawah *Threshold* bawaan `300 ppm`), Cirkit mengeluarkan `DO = 0 (LOW)` dan baru berubah `HIGH (1)` saat gas melebihi `300 ppm`.
+> - Oleh karena itu, saat simulasi `ESP32_NOW` baru dijalankan (`M2 = 0 (D:0) | M7 = 735 (D:1)`), Receiver sempat membaca `D2 = 0` dan menampilkan **`STS:BAHAYA! D:01`** meskipun udara bersih. Untuk melihat status **`STS:AMAN D:11`** (LED Hijau) di simulator Cirkit, cukup geser slider **Gas Concentration** pada `MQ-2` sedikit di atas *Threshold* `300 ppm` (misalnya `~500 ppm` → `M2 ≈ 180`, `D2 = 1`), atau turunkan slider *Threshold* `MQ-2` ke `0 ppm`. **Pada hardware fisik asli, fenomena ini tidak terjadi** karena modul MQ-2 fisik bersifat Active-LOW.
+
 ---
 
 ## Tutorial Pemasangan Lengkap (Dari Awal Sampai Selesai)
