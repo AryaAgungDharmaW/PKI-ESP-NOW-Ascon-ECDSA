@@ -32,9 +32,9 @@ PKI-ESP-NOW-Ascon-ECDSA/
 ├── docs/
 │   ├── Diagram_Alur_ESP_NOW.png
 │   ├── Diagram_Alur_Keseluruhan_Sistem.png
-│   ├── wiring_transmitter.png  # Desain rangkaian ESP32_Transmitter (Cirkit Designer)
-│   ├── wiring_receiver.png     # Desain rangkaian ESP32_Receive (Cirkit Designer)
-│   └── wiring_esp32_now.png    # Desain gabungan & simulasi ESP32_NOW (Cirkit Designer)
+│   ├── esp32-transmitter.png   # Desain rangkaian ESP32_Transmitter (Cirkit Designer)
+│   ├── esp32-receive.png       # Desain rangkaian ESP32_Receive (Cirkit Designer)
+│   └── esp32-now.png           # Desain gabungan & simulasi ESP32_NOW (Cirkit Designer)
 └── README.md
 ```
 
@@ -88,9 +88,9 @@ Seluruh desain rangkaian tersedia secara publik dan dapat dibuka/disimulasikan l
 
 | Proyek Cirkit Designer | Link Proyek Publik | Keterangan |
 | :--- | :--- | :--- |
-| **`ESP32_Transmitter`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/477631de-fcd5-43fa-8145-b80b95613275) | Desain node pengirim (ESP32 + MT3608 + MQ-2 + MQ-7) |
-| **`ESP32_Receive`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/e5575035-d77e-4492-b4a2-f9bfce59a47b) | Desain node penerima (ESP32 + LCD 16×2 I2C + 3× LED + 3× R 1 kΩ) |
-| **`ESP32_NOW`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc) | Gabungan Receiver + Transmitter dengan simulasi interaktif Ascon-128a + ECDSA |
+| **`ESP32_Transmitter`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/477631de-fcd5-43fa-8145-b80b95613275) | Desain + kode simulasi node pengirim (ESP32 + MT3608 + MQ-2 + MQ-7) |
+| **`ESP32_Receive`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/e5575035-d77e-4492-b4a2-f9bfce59a47b) | Desain + kode simulasi node penerima (ESP32 + LCD 16×2 I2C + 3× LED + 3× R 1 kΩ) |
+| **`ESP32_NOW`** | [Buka di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc) | Gabungan Receiver + Transmitter dengan simulasi *live* full-duplex & benchmark `S0–S4` |
 
 ### A. Rangkaian Node Transmitter (`ESP32_Transmitter`)
 ![Rangkaian Node Transmitter - Cirkit Designer](docs/esp32-transmitter.png)
@@ -124,9 +124,16 @@ Seluruh desain rangkaian tersedia secara publik dan dapat dibuka/disimulasikan l
 ### C. Rangkaian Gabungan & Simulasi Interaktif (`ESP32_NOW`)
 ![Rangkaian Gabungan ESP32_NOW - Cirkit Designer](docs/esp32-now.png)
 
-Proyek **`ESP32_NOW`** menggabungkan **Node Receiver** (sisi kiri) dan **Node Transmitter** (sisi kanan) dalam satu kanvas Cirkit Designer agar sistem bisa langsung disimulasikan di browser:
-- Klik tab **Simulate → Play** pada tautan [ESP32_NOW di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc), lalu geser slider konsentrasi gas pada komponen **MQ-2** dan **MQ-7** untuk melihat pembaruan *real-time* nilai `M2`/`M7` pada **LCD 16×2** serta transisi 3 LED (**Hijau = AMAN**, **Kuning = WASPADA**, **Merah = BAHAYA!**), lengkap dengan enkripsi **Ascon-128a + ECDSA P-256 + Anti-Replay** (memakai kunci demo khusus simulasi publik).
-- **Catatan Jembatan Simulasi:** Karena emulator web Cirkit Designer belum meneruskan paket radio nirkabel ESP-NOW antar dua ESP32 virtual, khusus pada kanvas simulasi `ESP32_NOW` ditambahkan 2 kabel jembatan UART2 virtual (**Oranye:** `TX IO17 → RX IO16`, **Lavender:** `GND ↔ GND`) untuk mengalirkan frame `SecureEspNowPacket` 107 byte antar board. Pada **implementasi hardware fisik** (`ESP32_Transmitter` & `ESP32_Receive`), kedua ESP32 **tidak memakai kabel penghubung sama sekali** (100% nirkabel via ESP-NOW 2,4 GHz).
+> [!IMPORTANT]
+> **Pada Perakitan Alat Fisik Asli, TIDAK Perlu Menghubungkan Kabel Antar Kedua ESP32 Secara Langsung!**
+>
+> Pada gambar gabungan `ESP32_NOW` di atas, terdapat 3 kabel penghubung antar kedua board ESP32 (**Oranye:** `TX IO17 → RX IO16`, **Biru:** `RX IO17 → TX IO16`, dan **Lavender:** `GND ↔ GND`). Ketiga kabel tersebut **HANYA digunakan khusus untuk simulasi protokol ESP-NOW di Cirkit Designer**, karena simulator web Cirkit Designer belum meneruskan sinyal radio nirkabel ESP-NOW antar dua ESP32 virtual.
+>
+> Untuk perakitan **alat fisik nyata**, **jangan hubungkan kedua ESP32 dengan kabel secara langsung** — cukup rakit **Node Transmitter (Bagian A)** dan **Node Receiver (Bagian B)** secara terpisah. Komunikasi antar keduanya berjalan **100% nirkabel (*wireless*)** melalui protokol **ESP-NOW 2,4 GHz**.
+
+Proyek **`ESP32_NOW`** menggabungkan **Node Receiver** (sisi kiri) dan **Node Transmitter** (sisi kanan) dalam satu kanvas Cirkit Designer agar keseluruhan sistem dapat langsung diuji coba di browser:
+- Buka [ESP32_NOW di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc), masuk ke tab **Simulate → Play**, lalu geser slider gas pada **MQ-2** dan **MQ-7** untuk memantau perubahan *real-time* nilai `M2`/`M7` pada **LCD 16×2** serta 3 status LED (**Hijau = AMAN**, **Kuning = WASPADA**, **Merah = BAHAYA!**).
+- Buka **Simulation Console**, pilih board **`ESP32 DevKitC (2)`** (Transmitter), lalu ketik **`a`/`s`/`r`** untuk uji serangan CIA atau ketik **`b`** / **`0`–`4`** untuk melihat benchmark *live* `S0–S4` langsung di simulator (menggunakan kunci demo khusus simulasi publik).
 
 ---
 
@@ -220,7 +227,7 @@ Kerjakan **Receiver lebih dulu** agar Anda mendapatkan **MAC Address ESP32 2** y
 5. Hubungkan **ESP32 2 (Receiver)** ke USB, pilih Port COM-nya, lalu klik **Upload**.
 6. Buka **Serial Monitor (`115200 baud`)** dan **catat MAC Address & Channel Wi-Fi** yang muncul:
    ```text
-   Wi-Fi Terhubung! IP=192.168.x.x | Channel=1 | MAC=8C:94:DF:47:EF:B4
+   Wi-Fi Terhubung! IP=192.168.x.x | Channel=1 | MAC=AA:BB:CC:DD:EE:FF
    Status Blynk Cloud   : TERHUBUNG (ONLINE)
    === ESP 2 RX (VERIFIKASI & DEKRIPSI + BLYNK + BENCHMARK S0-S4) SIAP ===
    ```
@@ -237,9 +244,9 @@ Kerjakan **Receiver lebih dulu** agar Anda mendapatkan **MAC Address ESP32 2** y
    ```
    *(Transmitter tidak membutuhkan password Wi-Fi; SSID hanya dipakai untuk mendeteksi nomor kanal radio router agar ESP-NOW otomatis sinkron dengan Receiver.)*
 3. **Masukkan MAC Address ESP32 2 dari Langkah 2:**
-   Misalnya MAC yang muncul adalah `8C:94:DF:47:EF:B4`, ubah baris `receiverMacAddress` menjadi:
+   Misalnya MAC yang muncul adalah `AA:BB:CC:DD:EE:FF`, ubah baris `receiverMacAddress` menjadi:
    ```cpp
-   uint8_t receiverMacAddress[] = {0x8C, 0x94, 0xDF, 0x47, 0xEF, 0xB4};
+   uint8_t receiverMacAddress[] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
    ```
 4. **Tempel kunci hasil Langkah 1:** ganti array placeholder `ASCON_KEY[16]` *(harus sama dengan Receiver)* dan `ECDSA_PRIV_KEY[32]` dengan kunci hasil `Buat_Kunci.ino`.
 5. Hubungkan **ESP32 1 (Transmitter)** ke USB, pilih Port COM-nya, lalu klik **Upload**.

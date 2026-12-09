@@ -27,7 +27,7 @@ constexpr uint8_t PIN_MQ7_DO = 26;  // Digital input
 // =========================================================================
 // 2. MAC ADDRESS ESP32 RECEIVER (WAJIB DISESUAIKAN)
 // Upload ESP32_Receive.ino terlebih dahulu, buka Serial Monitor (115200 baud),
-// lalu salin MAC Address yang muncul (contoh: 8C:94:DF:47:EF:B4) ke array ini.
+// lalu salin MAC Address yang muncul (contoh: AA:BB:CC:DD:EE:FF) ke array ini.
 // =========================================================================
 uint8_t receiverMacAddress[] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
 
