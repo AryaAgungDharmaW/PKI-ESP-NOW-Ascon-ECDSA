@@ -122,7 +122,7 @@ Seluruh desain rangkaian tersedia secara publik dan dapat dibuka/disimulasikan l
 | **Katoda 3 LED (-)** | Katoda (-) | `GND` (`-` rail) | Terhubung ke jalur Ground bersama |
 
 ### C. Rangkaian Gabungan & Simulasi Interaktif (`ESP32_NOW`)
-![Rangkaian Gabungan ESP32_NOW - Cirkit Designer](docs/esp32-now.png)
+![Rangkaian Gabungan ESP32_NOW - Cirkit Designer]()
 
 Proyek **`ESP32_NOW`** menggabungkan **Node Receiver** (sisi kiri) dan **Node Transmitter** (sisi kanan) dalam satu kanvas Cirkit Designer agar sistem bisa langsung disimulasikan di browser:
 - Klik tab **Simulate → Play** pada tautan [ESP32_NOW di Cirkit Designer](https://app.cirkitdesigner.com/project/7b805550-8c44-42a3-a7df-57fd878522bc), lalu geser slider konsentrasi gas pada komponen **MQ-2** dan **MQ-7** untuk melihat pembaruan *real-time* nilai `M2`/`M7` pada **LCD 16×2** serta transisi 3 LED (**Hijau = AMAN**, **Kuning = WASPADA**, **Merah = BAHAYA!**), lengkap dengan enkripsi **Ascon-128a + ECDSA P-256 + Anti-Replay** (memakai kunci demo khusus simulasi publik).
