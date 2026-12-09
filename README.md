@@ -66,6 +66,7 @@ PKI-ESP-NOW-Ascon-ECDSA/
 ## Daftar Komponen Hardware
 
 ### Node 1 — ESP32 Transmitter (Pengirim)
+docs/esp32-transmitter.png
 - 1× **ESP32 DevKitC / DevKit V1** (30/38 pin)
 - 1× **Sensor Gas MQ-2** (LPG, gas mudah terbakar, asap)
 - 1× **Sensor Gas MQ-7** (Karbon Monoksida / CO)
