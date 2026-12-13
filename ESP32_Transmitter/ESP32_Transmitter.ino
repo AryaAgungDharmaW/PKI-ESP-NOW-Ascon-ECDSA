@@ -12,17 +12,15 @@
 
 // =========================================================================
 // 1. KONFIGURASI WI-FI (WAJIB DISESUAIKAN)
-// Ganti dengan nama SSID Wi-Fi 2,4 GHz yang SAMA PERSIS dengan yang dipakai
-// di ESP32_Receive.ino. ESP32 Transmitter tidak perlu password Wi-Fi karena
-// SSID ini hanya dipakai untuk scan & sinkronisasi kanal radio ESP-NOW.
+// Ganti dengan nama SSID Wi-Fi 2,4 GHz yang SAMA PERSIS dengan yang dipakai di ESP32_Receive.ino. 
 // =========================================================================
 constexpr char WIFI_SSID[] = "NAMA_WIFI_ANDA";
 
 // --- Pin Sensor ESP 1 (ADC1 aman saat ESP-NOW aktif; DO murni input digital) ---
-constexpr uint8_t PIN_MQ2_AO = 34;  // ADC1_CH6 (input-only)
-constexpr uint8_t PIN_MQ2_DO = 25;  // Digital input
-constexpr uint8_t PIN_MQ7_AO = 35;  // ADC1_CH7 (input-only)
-constexpr uint8_t PIN_MQ7_DO = 26;  // Digital input
+constexpr uint8_t PIN_MQ2_AO = 34;
+constexpr uint8_t PIN_MQ2_DO = 25;
+constexpr uint8_t PIN_MQ7_AO = 35;
+constexpr uint8_t PIN_MQ7_DO = 26;
 
 // =========================================================================
 // 2. MAC ADDRESS ESP32 RECEIVER (WAJIB DISESUAIKAN)
@@ -50,12 +48,11 @@ const uint8_t ECDSA_PRIV_KEY[32] = {
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
-constexpr unsigned long SEND_INTERVAL_MS  = 2000;
-constexpr uint8_t       ADC_SAMPLES       = 16;
-constexpr uint8_t       BENCH_ITERATIONS  = 31;
-constexpr unsigned long BENCH_ACK_TIMEOUT = 1500;  // ms
+constexpr unsigned long SEND_INTERVAL_MS = 2000;
+constexpr uint8_t ADC_SAMPLES = 16;
+constexpr uint8_t BENCH_ITERATIONS  = 31;
+constexpr unsigned long BENCH_ACK_TIMEOUT = 1500;
 
-// --- Struktur Plaintext Sensor (6 byte) ---
 typedef struct __attribute__((packed)) {
   uint16_t mq2Analog;
   uint16_t mq7Analog;
@@ -63,9 +60,8 @@ typedef struct __attribute__((packed)) {
   uint8_t  mq7Digital;
 } SensorPayload;
 
-// --- Struktur Paket Aman Produksi & Benchmark S4 (107 byte) ---
 typedef struct __attribute__((packed)) {
-  uint8_t  version;   // 0x01 = produksi normal | 0xB4 = benchmark S4
+  uint8_t  version; 
   uint32_t seqNum;
   uint8_t  nonce[16];
   uint8_t  ciphertext[sizeof(SensorPayload)];
@@ -73,42 +69,41 @@ typedef struct __attribute__((packed)) {
   uint8_t  signature[64];
 } SecureEspNowPacket;
 
-// --- Struktur Paket Benchmark S0-S3, Kontrol, & ACK ---
 typedef struct __attribute__((packed)) {
   SensorPayload data;
-} BenchS0Packet;  // 6 Byte
+} BenchS0Packet;
 
 typedef struct __attribute__((packed)) {
   uint8_t nonce[16];
   uint8_t ciphertext[sizeof(SensorPayload)];
-} BenchS1Packet;  // 22 Byte
+} BenchS1Packet;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  version;  // 0xB2
+  uint8_t  version; 
   uint32_t seqNum;
   uint8_t  nonce[16];
   uint8_t  plaintext[sizeof(SensorPayload)];
   uint8_t  tag[16];
-} BenchS2Packet;  // 43 Byte
+} BenchS2Packet;
 
 typedef struct __attribute__((packed)) {
-  uint8_t       version;  // 0xB3
-  uint32_t      seqNum;
+  uint8_t version;
+  uint32_t seqNum;
   SensorPayload data;
-  uint8_t       signature[64];
-} BenchS3Packet;  // 75 Byte
+  uint8_t signature[64];
+} BenchS3Packet;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  magic[2];  // 0xB5, 0xCC
-  uint8_t  cmd;       // 1 = START/PROGRESS, 2 = END
-  uint8_t  mode;      // 0..4
-  uint8_t  iter;      // 1..31
-  uint8_t  total;     // 1 atau 31
+  uint8_t  magic[2];
+  uint8_t  cmd; 
+  uint8_t  mode;     
+  uint8_t  iter;     
+  uint8_t  total;    
   uint16_t reserved;
-} BenchCtrlPacket;  // 8 Byte
+} BenchCtrlPacket;  
 
 typedef struct __attribute__((packed)) {
-  uint8_t  magic[2];  // 0xB5, 0xAC
+  uint8_t  magic[2];
   uint8_t  mode;
   uint8_t  iter;
   uint8_t  valid;
@@ -117,34 +112,34 @@ typedef struct __attribute__((packed)) {
   uint32_t rxCryptoUs;
   uint32_t rxHoldUs;
   uint32_t rxPeakHeapDrop;
-} BenchAckPacket;  // 20 Byte
+} BenchAckPacket;  
 
-static_assert(sizeof(SensorPayload)      == 6,   "SensorPayload harus 6 byte");
-static_assert(sizeof(BenchS0Packet)      == 6,   "BenchS0Packet harus 6 byte");
-static_assert(sizeof(BenchS1Packet)      == 22,  "BenchS1Packet harus 22 byte");
-static_assert(sizeof(BenchS2Packet)      == 43,  "BenchS2Packet harus 43 byte");
-static_assert(sizeof(BenchS3Packet)      == 75,  "BenchS3Packet harus 75 byte");
+static_assert(sizeof(SensorPayload) == 6,   "SensorPayload harus 6 byte");
+static_assert(sizeof(BenchS0Packet) == 6,   "BenchS0Packet harus 6 byte");
+static_assert(sizeof(BenchS1Packet) == 22,  "BenchS1Packet harus 22 byte");
+static_assert(sizeof(BenchS2Packet) == 43,  "BenchS2Packet harus 43 byte");
+static_assert(sizeof(BenchS3Packet) == 75,  "BenchS3Packet harus 75 byte");
 static_assert(sizeof(SecureEspNowPacket) == 107, "SecureEspNowPacket harus 107 byte");
-static_assert(sizeof(BenchCtrlPacket)    == 8,   "BenchCtrlPacket harus 8 byte");
-static_assert(sizeof(BenchAckPacket)     == 20,  "BenchAckPacket harus 20 byte");
+static_assert(sizeof(BenchCtrlPacket) == 8,   "BenchCtrlPacket harus 8 byte");
+static_assert(sizeof(BenchAckPacket) == 20,  "BenchAckPacket harus 20 byte");
 
 struct ModeStats {
   uint16_t pktSize;
   uint16_t okCount;
-  double   sumTxUs;
+  double sumTxUs;
   uint32_t minTxUs;
   uint32_t maxTxUs;
-  double   sumRxUs;
+  double sumRxUs;
   uint32_t minRxUs;
   uint32_t maxRxUs;
-  double   sumAirUs;
-  double   sumE2eUs;
+  double sumAirUs;
+  double sumE2eUs;
   uint32_t peakHeapDrop;
 };
 
 struct SingleRunResult {
-  bool     ok;
-  bool     rxValid;
+  bool ok;
+  bool rxValid;
   uint16_t pktSize;
   uint32_t adcUs;
   uint32_t txUs;
@@ -154,8 +149,8 @@ struct SingleRunResult {
   uint32_t peakHeapDrop;
 };
 
-constexpr size_t AD_LEN        = 5;
-constexpr size_t SIGNED_LEN    = offsetof(SecureEspNowPacket, signature);
+constexpr size_t AD_LEN = 5;
+constexpr size_t SIGNED_LEN = offsetof(SecureEspNowPacket, signature);
 constexpr size_t S3_SIGNED_LEN = offsetof(BenchS3Packet, signature);
 
 mbedtls_ecp_group ecdsaGrp;
@@ -207,7 +202,6 @@ uint32_t stopHeapMonitor(uint32_t startFree) {
   return (startFree > lowest) ? (startFree - lowest) : 0;
 }
 
-// Variabel simulasi uji manipulasi lewat Serial Monitor
 SecureEspNowPacket lastSentPkt;
 bool hasLastPkt = false;
 char pendingAttack = '\0';
@@ -220,10 +214,7 @@ bool isKeyAllZero(const uint8_t *buf, size_t len) {
 }
 
 // Helper S1 Confidentiality-only (Ascon-128a keystream tanpa AD & tanpa Tag)
-static inline void ascon128a_crypt_only(const uint8_t key[16],
-                                        const uint8_t nonce[16],
-                                        const uint8_t *in, size_t len,
-                                        uint8_t *out) {
+static inline void ascon128a_crypt_only(const uint8_t key[16], const uint8_t nonce[16], const uint8_t *in, size_t len, uint8_t *out) {
   const uint64_t K0 = ascon_load64_be(key);
   const uint64_t K1 = ascon_load64_be(key + 8);
   AsconState s;
@@ -268,8 +259,7 @@ void syncEspNowChannel(int32_t ch) {
   peerInfo.channel = currentWifiChannel;
   peerInfo.encrypt = false;
   esp_now_add_peer(&peerInfo);
-  Serial.printf("[ESP-NOW] Sinkronisasi kanal radio ke Channel %ld (SSID: %s)\n",
-                (long)currentWifiChannel, WIFI_SSID);
+  Serial.printf("[ESP-NOW] Sinkronisasi kanal radio ke Channel %ld (SSID: %s)\n", (long)currentWifiChannel, WIFI_SSID);
 }
 
 void printHex(const char *label, const uint8_t *buf, size_t len) {
@@ -303,8 +293,7 @@ void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
     }
   }
   if (!benchActive) {
-    Serial.printf("Status Radio ESP-NOW : %s (Ch %ld)\n",
-                  status == ESP_NOW_SEND_SUCCESS ? "TERKIRIM" : "GAGAL", (long)currentWifiChannel);
+    Serial.printf("Status Radio ESP-NOW : %s (Ch %ld)\n", status == ESP_NOW_SEND_SUCCESS ? "TERKIRIM" : "GAGAL", (long)currentWifiChannel);
   }
 }
 
@@ -340,8 +329,7 @@ bool signBytesEcdsa(const uint8_t *data, size_t dataLen, uint8_t sigOut[64]) {
   mbedtls_mpi_init(&r);
   mbedtls_mpi_init(&s);
 
-  int ret = mbedtls_ecdsa_sign(&ecdsaGrp, &r, &s, &ecdsaPrivD,
-                               hash, sizeof(hash), espHwRng, NULL);
+  int ret = mbedtls_ecdsa_sign(&ecdsaGrp, &r, &s, &ecdsaPrivD, hash, sizeof(hash), espHwRng, NULL);
   if (ret == 0) {
     ret = mbedtls_mpi_write_binary(&r, sigOut, 32);
     if (ret == 0) ret = mbedtls_mpi_write_binary(&s, sigOut + 32, 32);
@@ -393,10 +381,10 @@ void sendBenchCtrl(uint8_t cmd, uint8_t mode, uint8_t iter, uint8_t total) {
   BenchCtrlPacket ctrl;
   ctrl.magic[0] = 0xB5;
   ctrl.magic[1] = 0xCC;
-  ctrl.cmd      = cmd;
-  ctrl.mode     = mode;
-  ctrl.iter     = iter;
-  ctrl.total    = total;
+  ctrl.cmd = cmd;
+  ctrl.mode = mode;
+  ctrl.iter = iter;
+  ctrl.total = total;
   ctrl.reserved = 0;
   esp_now_send(receiverMacAddress, reinterpret_cast<const uint8_t *>(&ctrl), sizeof(ctrl));
   delay(20);
@@ -430,9 +418,7 @@ SingleRunResult runSingleBenchmarkPacket(uint8_t mode, uint8_t iter) {
     BenchS1Packet pkt;
     memcpy(pkt.nonce, &seq, 4);
     esp_fill_random(pkt.nonce + 4, 12);
-    ascon128a_crypt_only(ASCON_KEY, pkt.nonce,
-                         reinterpret_cast<const uint8_t *>(&plain), sizeof(plain),
-                         pkt.ciphertext);
+    ascon128a_crypt_only(ASCON_KEY, pkt.nonce, reinterpret_cast<const uint8_t *>(&plain), sizeof(plain), pkt.ciphertext);
     memcpy(txBuf, &pkt, sizeof(pkt));
   } else if (mode == 2) {
     BenchS2Packet pkt;
@@ -442,10 +428,7 @@ SingleRunResult runSingleBenchmarkPacket(uint8_t mode, uint8_t iter) {
     esp_fill_random(pkt.nonce + 4, 12);
     memcpy(pkt.plaintext, &plain, sizeof(plain));
     uint8_t dummyCt[sizeof(SensorPayload)];
-    ascon128a_encrypt(ASCON_KEY, pkt.nonce,
-                      reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
-                      pkt.plaintext, sizeof(plain),
-                      dummyCt, pkt.tag);
+    ascon128a_encrypt(ASCON_KEY, pkt.nonce, reinterpret_cast<const uint8_t *>(&pkt), AD_LEN, pkt.plaintext, sizeof(plain), dummyCt, pkt.tag);
     memcpy(txBuf, &pkt, sizeof(pkt));
   } else if (mode == 3) {
     BenchS3Packet pkt;
@@ -456,14 +439,11 @@ SingleRunResult runSingleBenchmarkPacket(uint8_t mode, uint8_t iter) {
     memcpy(txBuf, &pkt, sizeof(pkt));
   } else {
     SecureEspNowPacket pkt;
-    pkt.version = 0xB4;  // Penanda khusus Benchmark S4 (terpisah dari produksi 0x01)
+    pkt.version = 0xB4; 
     pkt.seqNum  = seq;
     memcpy(pkt.nonce, &seq, 4);
     esp_fill_random(pkt.nonce + 4, 12);
-    ascon128a_encrypt(ASCON_KEY, pkt.nonce,
-                      reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
-                      reinterpret_cast<const uint8_t *>(&plain), sizeof(plain),
-                      pkt.ciphertext, pkt.tag);
+    ascon128a_encrypt(ASCON_KEY, pkt.nonce, reinterpret_cast<const uint8_t *>(&pkt), AD_LEN, reinterpret_cast<const uint8_t *>(&plain), sizeof(plain), pkt.ciphertext, pkt.tag);
     signPacketEcdsa(pkt);
     memcpy(txBuf, &pkt, sizeof(pkt));
   }
@@ -510,11 +490,11 @@ SingleRunResult runSingleBenchmarkPacket(uint8_t mode, uint8_t iter) {
   uint64_t rawRttUs = (ackArrivalUs > tSend0) ? (ackArrivalUs - tSend0) : 0;
   uint64_t pureAirRttUs = (rawRttUs > ack.rxHoldUs) ? (rawRttUs - ack.rxHoldUs) : 0;
 
-  res.ok           = true;
-  res.rxValid      = (ack.valid == 1);
-  res.rxUs         = ack.rxCryptoUs;
-  res.airUs        = static_cast<uint32_t>(pureAirRttUs / 2ULL);
-  res.e2eUs        = res.adcUs + res.txUs + res.airUs + res.rxUs;
+  res.ok = true;
+  res.rxValid = (ack.valid == 1);
+  res.rxUs = ack.rxCryptoUs;
+  res.airUs = static_cast<uint32_t>(pureAirRttUs / 2ULL);
+  res.e2eUs = res.adcUs + res.txUs + res.airUs + res.rxUs;
   res.peakHeapDrop = (ack.rxPeakHeapDrop > txHeapDrop) ? ack.rxPeakHeapDrop : txHeapDrop;
   (void)iter;
   return res;
@@ -538,17 +518,15 @@ void runSingleModePreview(uint8_t mode) {
   double overheadPct = (static_cast<double>(overheadB) / static_cast<double>(sizeof(SensorPayload))) * 100.0;
 
   Serial.printf("\n>> [UJI SATUAN %s]\n", modeFullTitle(mode));
-  Serial.printf("Ukuran Plaintext : %u Byte -> Paket Akhir: %u Byte (+%u B / +%.1f%%)\n",
-                (unsigned)sizeof(SensorPayload), (unsigned)r.pktSize, (unsigned)overheadB, overheadPct);
+  Serial.printf("Ukuran Plaintext : %u Byte -> Paket Akhir: %u Byte (+%u B / +%.1f%%)\n", (unsigned)sizeof(SensorPayload), (unsigned)r.pktSize, (unsigned)overheadB, overheadPct);
   if (r.ok) {
     Serial.printf("Waktu ADC (16x)  : %lu us (%.3f ms)\n", (unsigned long)r.adcUs, r.adcUs / 1000.0);
     Serial.printf("Waktu TX (Kripto): %lu us (%.3f ms)\n", (unsigned long)r.txUs, r.txUs / 1000.0);
     Serial.printf("Waktu RX (Kripto): %lu us (%.3f ms)\n", (unsigned long)r.rxUs, r.rxUs / 1000.0);
     Serial.printf("Latency ESP-NOW  : %.3f ms (RTT/2)\n", r.airUs / 1000.0);
-    Serial.printf("Total End-to-End : %.3f ms | Peak Heap Drop: %lu B | Status RX: %s (ACK OK)\n\n",
-                  r.e2eUs / 1000.0, (unsigned long)r.peakHeapDrop, r.rxValid ? "VALID" : "INVALID");
+    Serial.printf("Total End-to-End : %.3f ms | Peak Heap Drop: %lu B | Status RX: %s (ACK OK)\n\n", r.e2eUs / 1000.0, (unsigned long)r.peakHeapDrop, r.rxValid ? "VALID" : "INVALID");
   } else {
-    Serial.println("Status           : TIMEOUT (ACK dari ESP 2 tidak diterima, cek koneksi/kanal ESP-NOW)\n");
+    Serial.println("Status          : TIMEOUT (ACK dari ESP 2 tidak diterima, cek koneksi/kanal ESP-NOW)\n");
   }
 }
 
@@ -556,8 +534,7 @@ void runFullBenchmarkS0toS4() {
   benchActive = true;
   ModeStats stats[5];
 
-  Serial.printf("\n>> [BENCHMARK] Memulai pengujian performa S0-S4 (%u iterasi/mode = %u paket ESP-NOW)...\n",
-                (unsigned)BENCH_ITERATIONS, (unsigned)(BENCH_ITERATIONS * 5));
+  Serial.printf("\n>> [BENCHMARK] Memulai pengujian performa S0-S4 (%u iterasi/mode = %u paket ESP-NOW)...\n", (unsigned)BENCH_ITERATIONS, (unsigned)(BENCH_ITERATIONS * 5));
 
   for (uint8_t m = 0; m < 5; m++) {
     stats[m] = {};
@@ -605,7 +582,6 @@ void runFullBenchmarkS0toS4() {
 
   sendBenchCtrl(2, 4, BENCH_ITERATIONS, BENCH_ITERATIONS);
 
-  // Cetak Tabel Ringkasan 3.1
   Serial.println("\n======================================================================================================");
   Serial.printf("RINGKASAN TABEL 3.1 - WAKTU KOMPUTASI KRIPTOGRAFI (N = %u ITERASI, ESP32 @ %lu MHz)\n",
                 (unsigned)BENCH_ITERATIONS, (unsigned long)getCpuFrequencyMhz());
@@ -634,7 +610,6 @@ void runFullBenchmarkS0toS4() {
                   totStr);
   }
 
-  // Cetak Tabel Ringkasan 3.2
   Serial.println("\n======================================================================================================");
   Serial.println("RINGKASAN TABEL 3.2 - LATENCY, OVERHEAD PAKET, & RAM HEAP (Plaintext = 6 Byte)");
   Serial.println("======================================================================================================");
@@ -727,7 +702,6 @@ void loop() {
     syncEspNowChannel(newCh);
   }
 
-  // Baca perintah uji & benchmark satu huruf dari Serial Monitor (UART0)
   while (Serial.available() > 0) {
     char cmd = static_cast<char>(tolower(Serial.read()));
     if (cmd == '\r' || cmd == '\n' || cmd == ' ') continue;
