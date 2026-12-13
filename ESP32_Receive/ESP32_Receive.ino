@@ -5,10 +5,10 @@
 // Jika ingin memakai dashboard Blynk milik Anda sendiri, silakan ganti
 // ketiga nilai #define di bawah ini sesuai Template di akun Blynk Anda.
 // =========================================================================
-#define BLYNK_TEMPLATE_ID   "TMPL6b5YRQWx_"
+#define BLYNK_TEMPLATE_ID "TMPL6b5YRQWx_"
 #define BLYNK_TEMPLATE_NAME "Encrypted Gas Sensor"
-#define BLYNK_AUTH_TOKEN    "pbYnDQeNld_NZLD1Z16JvtnVkaQu2PN7"
-#define BLYNK_PRINT         Serial
+#define BLYNK_AUTH_TOKEN "pbYnDQeNld_NZLD1Z16JvtnVkaQu2PN7"
+#define BLYNK_PRINT Serial
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -33,14 +33,13 @@
 constexpr char WIFI_SSID[] = "NAMA_WIFI_ANDA";
 constexpr char WIFI_PASS[] = "PASSWORD_WIFI_ANDA";
 
-// --- Pin Perangkat Keras ESP 2 (I2C via GPIO Matrix & 3 LED indikator) ---
 constexpr uint8_t PIN_I2C_SDA    = 21;
 constexpr uint8_t PIN_I2C_SCL    = 22;
 constexpr uint8_t PIN_LED_MERAH  = 25;
 constexpr uint8_t PIN_LED_KUNING = 26;
 constexpr uint8_t PIN_LED_HIJAU  = 27;
 
-constexpr uint8_t LCD_ADDR = 0x27;  // Ubah ke 0x3F jika alamat I2C LCD Anda 0x3F
+constexpr uint8_t LCD_ADDR = 0x27; 
 LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 
 // =========================================================================
@@ -67,66 +66,65 @@ const uint8_t ECDSA_PUB_KEY[65] = {
   0x00
 };
 
-constexpr uint16_t MQ2_WASPADA     = 1200;
-constexpr uint16_t MQ2_BAHAYA      = 2200;
-constexpr uint16_t MQ7_WASPADA     = 1200;
-constexpr uint16_t MQ7_BAHAYA      = 2200;
-constexpr unsigned long TIMEOUT_MS       = 6000;
-constexpr unsigned long ERROR_HOLD_MS    = 4000;  // Tahan teks error di LCD 4 detik
-constexpr unsigned long BENCH_GUARD_MS   = 8000;  // Auto-keluar mode benchmark jika TX berhenti
+constexpr uint16_t MQ2_WASPADA = 1200;
+constexpr uint16_t MQ2_BAHAYA = 2200;
+constexpr uint16_t MQ7_WASPADA = 1200;
+constexpr uint16_t MQ7_BAHAYA = 2200;
+constexpr unsigned long TIMEOUT_MS = 6000;
+constexpr unsigned long ERROR_HOLD_MS = 4000; 
+constexpr unsigned long BENCH_GUARD_MS = 8000; 
 
 typedef struct __attribute__((packed)) {
   uint16_t mq2Analog;
   uint16_t mq7Analog;
-  uint8_t  mq2Digital;
-  uint8_t  mq7Digital;
+  uint8_t mq2Digital;
+  uint8_t mq7Digital;
 } SensorPayload;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  version;   // 0x01 = produksi normal | 0xB4 = benchmark S4
+  uint8_t version;
   uint32_t seqNum;
-  uint8_t  nonce[16];
-  uint8_t  ciphertext[sizeof(SensorPayload)];
-  uint8_t  tag[16];
-  uint8_t  signature[64];
+  uint8_t nonce[16];
+  uint8_t ciphertext[sizeof(SensorPayload)];
+  uint8_t tag[16];
+  uint8_t signature[64];
 } SecureEspNowPacket;
 
-// --- Struktur Paket Benchmark S0-S3, Kontrol, & ACK ---
 typedef struct __attribute__((packed)) {
   SensorPayload data;
-} BenchS0Packet;  // 6 Byte
+} BenchS0Packet;
 
 typedef struct __attribute__((packed)) {
   uint8_t nonce[16];
   uint8_t ciphertext[sizeof(SensorPayload)];
-} BenchS1Packet;  // 22 Byte
+} BenchS1Packet; 
 
 typedef struct __attribute__((packed)) {
-  uint8_t  version;  // 0xB2
+  uint8_t version; 
   uint32_t seqNum;
-  uint8_t  nonce[16];
-  uint8_t  plaintext[sizeof(SensorPayload)];
-  uint8_t  tag[16];
-} BenchS2Packet;  // 43 Byte
+  uint8_t nonce[16];
+  uint8_t plaintext[sizeof(SensorPayload)];
+  uint8_t tag[16];
+} BenchS2Packet; 
 
 typedef struct __attribute__((packed)) {
-  uint8_t       version;  // 0xB3
-  uint32_t      seqNum;
+  uint8_t version; 
+  uint32_t seqNum;
   SensorPayload data;
-  uint8_t       signature[64];
-} BenchS3Packet;  // 75 Byte
+  uint8_t signature[64];
+} BenchS3Packet;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  magic[2];  // 0xB5, 0xCC
+  uint8_t  magic[2];
   uint8_t  cmd;       // 1 = START/PROGRESS, 2 = END
-  uint8_t  mode;      // 0..4
-  uint8_t  iter;      // 0..31
-  uint8_t  total;     // 1 atau 31
+  uint8_t  mode;    
+  uint8_t  iter;    
+  uint8_t  total;   
   uint16_t reserved;
-} BenchCtrlPacket;  // 8 Byte
+} BenchCtrlPacket;  
 
 typedef struct __attribute__((packed)) {
-  uint8_t  magic[2];  // 0xB5, 0xAC
+  uint8_t  magic[2];
   uint8_t  mode;
   uint8_t  iter;
   uint8_t  valid;
@@ -135,7 +133,7 @@ typedef struct __attribute__((packed)) {
   uint32_t rxCryptoUs;
   uint32_t rxHoldUs;
   uint32_t rxPeakHeapDrop;
-} BenchAckPacket;  // 20 Byte
+} BenchAckPacket;
 
 static_assert(sizeof(SensorPayload)      == 6,   "SensorPayload harus 6 byte");
 static_assert(sizeof(BenchS0Packet)      == 6,   "BenchS0Packet harus 6 byte");
@@ -173,7 +171,7 @@ unsigned long lastBenchActivityMs = 0;
 uint8_t benchModeCounter[5] = {0};
 uint8_t benchTotalTarget = 31;
 
-// Sampler peak heap drop berbasis esp_timer
+
 esp_timer_handle_t heapSamplerTimer = nullptr;
 volatile uint32_t heapSampleLowest = 0;
 
@@ -217,10 +215,7 @@ bool isKeyAllZero(const uint8_t *buf, size_t len) {
 }
 
 // Helper S1 Confidentiality-only (Ascon-128a keystream tanpa AD & tanpa Tag)
-static inline void ascon128a_crypt_only(const uint8_t key[16],
-                                        const uint8_t nonce[16],
-                                        const uint8_t *in, size_t len,
-                                        uint8_t *out) {
+static inline void ascon128a_crypt_only(const uint8_t key[16], const uint8_t nonce[16], const uint8_t *in, size_t len, uint8_t *out) {
   const uint64_t K0 = ascon_load64_be(key);
   const uint64_t K1 = ascon_load64_be(key + 8);
   AsconState s;
@@ -252,7 +247,7 @@ void ensureTxPeerRegistered(const uint8_t mac[6]) {
   if (!esp_now_is_peer_exist(mac)) {
     esp_now_peer_info_t p = {};
     memcpy(p.peer_addr, mac, 6);
-    p.channel = 0;  // Ikuti kanal Wi-Fi aktif secara otomatis
+    p.channel = 0; 
     p.encrypt = false;
     esp_now_add_peer(&p);
   }
@@ -267,7 +262,7 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
 #endif
   uint64_t isrNowUs = static_cast<uint64_t>(esp_timer_get_time());
 
-  // 1. Paket kontrol benchmark (8 byte, magic 0xB5 0xCC)
+  // 1. Paket kontrol benchmark (magic 0xB5 0xCC)
   if (len == static_cast<int>(sizeof(BenchCtrlPacket)) &&
       incomingData[0] == 0xB5 && incomingData[1] == 0xCC) {
     portENTER_CRITICAL_ISR(&rxMux);
@@ -295,7 +290,7 @@ void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     return;
   }
 
-  // 3. Paket produksi normal (107 byte)
+  // 3. Paket produksi normal 
   if (len != static_cast<int>(sizeof(SecureEspNowPacket))) return;
 
   portENTER_CRITICAL_ISR(&rxMux);
@@ -355,9 +350,9 @@ void showSecurityAlertOnLcd(const char *msgLine2) {
   lcd.setCursor(0, 1);
   lcd.print(msgLine2);
   if (Blynk.connected()) {
-    Blynk.virtualWrite(V1, 0);  // SAFE OFF
-    Blynk.virtualWrite(V3, 0);  // CAUTION OFF
-    Blynk.virtualWrite(V4, 1);  // WARNING ON (Pelanggaran Keamanan)
+    Blynk.virtualWrite(V1, 0); 
+    Blynk.virtualWrite(V3, 0);
+    Blynk.virtualWrite(V4, 1);
   }
 }
 
@@ -483,10 +478,7 @@ void handleBenchmarkDataPacket() {
     seqEcho = static_cast<uint16_t>(pkt.seqNum & 0xFFFF);
     uint8_t dummyCt[sizeof(SensorPayload)];
     uint8_t calcTag[16];
-    ascon128a_encrypt(ASCON_KEY, pkt.nonce,
-                      reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
-                      pkt.plaintext, sizeof(pkt.plaintext),
-                      dummyCt, calcTag);
+    ascon128a_encrypt(ASCON_KEY, pkt.nonce, reinterpret_cast<const uint8_t *>(&pkt), AD_LEN, pkt.plaintext, sizeof(pkt.plaintext), dummyCt, calcTag);
     uint8_t diff = 0;
     for (int i = 0; i < 16; i++) diff |= (calcTag[i] ^ pkt.tag[i]);
     valid = (diff == 0);
@@ -514,11 +506,7 @@ void handleBenchmarkDataPacket() {
     if (sigOk) {
       SensorPayload plain;
       uint64_t tA0 = static_cast<uint64_t>(esp_timer_get_time());
-      aeadOk = ascon128a_decrypt(ASCON_KEY, pkt.nonce,
-                                 reinterpret_cast<const uint8_t *>(&pkt), AD_LEN,
-                                 pkt.ciphertext, sizeof(pkt.ciphertext),
-                                 pkt.tag,
-                                 reinterpret_cast<uint8_t *>(&plain));
+      aeadOk = ascon128a_decrypt(ASCON_KEY, pkt.nonce, reinterpret_cast<const uint8_t *>(&pkt), AD_LEN, pkt.ciphertext, sizeof(pkt.ciphertext), pkt.tag, reinterpret_cast<uint8_t *>(&plain));
       rxAsconUs = static_cast<uint32_t>(static_cast<uint64_t>(esp_timer_get_time()) - tA0);
     }
     valid = sigOk && aeadOk;
@@ -528,7 +516,6 @@ void handleBenchmarkDataPacket() {
   uint32_t rxHeapDrop = stopHeapMonitor(heapStart);
   uint8_t iterNum = ++benchModeCounter[mode];
 
-  // Kirim ACK SEBELUM Serial.printf agar waktu cetak Serial tidak mengotori RTT/2
   BenchAckPacket ack;
   ack.magic[0]       = 0xB5;
   ack.magic[1]       = 0xAC;
@@ -543,7 +530,6 @@ void handleBenchmarkDataPacket() {
 
   esp_now_send(srcMac, reinterpret_cast<const uint8_t *>(&ack), sizeof(ack));
 
-  // Cetak log pemantauan di Serial Monitor ESP 2 & perbarui progres LCD
   if (mode == 4) {
     Serial.printf("[BENCH RX | S4 #%02u/%02u] Masuk %3uB | ECDSA=%lu us | Ascon=%lu us | HeapDrop=%lu B | Status=%s | ACK OK\n",
                   (unsigned)iterNum, (unsigned)benchTotalTarget, (unsigned)len,
@@ -555,8 +541,7 @@ void handleBenchmarkDataPacket() {
                   (unsigned long)rxCryptoUs, (unsigned long)rxHeapDrop,
                   valid ? "VALID" : "INVALID");
   }
-
-  // Update LCD tiap 5 iterasi atau iterasi terakhir agar I2C LCD tidak melambatkan benchmark
+  
   if (iterNum == 1 || (iterNum % 5 == 0) || iterNum >= benchTotalTarget) {
     char line2[17];
     snprintf(line2, sizeof(line2), "S%u Iter: %02u/%02u  ", (unsigned)mode, (unsigned)iterNum, (unsigned)benchTotalTarget);
@@ -609,7 +594,7 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);  // Wajib false agar paket ESP-NOW tidak terlewat saat terhubung ke Wi-Fi
+  WiFi.setSleep(false);
   Serial.printf("\nMenghubungkan ke Wi-Fi '%s'...\n", WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
@@ -643,7 +628,6 @@ void setup() {
 }
 
 void loop() {
-  // Prioritaskan paket kontrol & data benchmark agar latency RTT/2 akurat
   if (benchCtrlReady) {
     handleBenchmarkControl();
   }
@@ -652,7 +636,6 @@ void loop() {
     return;
   }
 
-  // Pengaman: keluar otomatis dari mode benchmark bila TX tidak mengirim paket > 8 detik
   if (benchModeActive && (millis() - lastBenchActivityMs > BENCH_GUARD_MS)) {
     benchModeActive = false;
     lastValidRecvMillis = millis();
@@ -662,7 +645,6 @@ void loop() {
     Blynk.run();
   }
 
-  // Lepas penahan tampilan error LCD setelah 4 detik secara non-blocking
   if (errorHoldActive && (millis() - errorStartMillis >= ERROR_HOLD_MS)) {
     errorHoldActive = false;
   }
